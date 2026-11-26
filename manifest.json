@@ -1,0 +1,14 @@
+{
+  "name": "Paghetta & Stelle",
+  "short_name": "Paghetta",
+  "description": "Valutazioni, medaglie e salvadanaio per Luis e Nicole",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#4a90d9",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
