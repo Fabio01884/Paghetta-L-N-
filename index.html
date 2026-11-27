@@ -242,8 +242,10 @@
         <div class="form-row"><label>Argento (€)</label><input type="number" id="set-argento" step="0.5"></div>
         <div class="form-row"><label>Oro (€)</label><input type="number" id="set-oro" step="0.5"></div>
         <div class="form-row"><label>Soglia minima</label><input type="number" id="set-soglia" min="0" step="1"></div>
+        <div class="form-row"><label>Malus (media < 0) (€)</label><input type="number" id="set-malus2" step="0.5"></div>
+        <div class="form-row"><label>Malus (media < -1) (€)</label><input type="number" id="set-malus5" step="0.5"></div>
       </div>
-      <div class="hint">Fasce media punti: &lt;1 insuff. · 1–1,5 bronzo · 1,5–2,5 argento · &gt;2,5 oro</div>
+      <div class="hint">Fasce media punti: &lt;-1 Malus 5 · &lt;0 Malus 2 · &lt;1 insuff. · 1–1,5 bronzo · 1,5–2,5 argento · &gt;2,5 oro</div>
       <button class="btn primary" style="margin-top:12px;width:100%" onclick="saveSettings()">💾 Salva impostazioni</button>
     </div>
     <div class="card">
@@ -297,7 +299,7 @@ const DEFAULT_ACTIVITIES = [
   {id:'a5', nome:'Gentilezza con il fratello/sorella'},
   {id:'a6', nome:'Impegno in una passione'}
 ];
-const DEFAULT_SETTINGS = {bronzo:2, argento:5, oro:10, soglia:5};
+const DEFAULT_SETTINGS = {bronzo:2, argento:5, oro:10, soglia:5, malus2:2, malus5:5};
 
 /* ================= STATO ================= */
 let state = loadState();
@@ -422,10 +424,12 @@ function moveWeek(dir){currentWeekStart.setDate(currentWeekStart.getDate()+dir*7
 function getWeekRatings(child,start){const end=new Date(start);end.setDate(start.getDate()+6);const s=toISO(start),e=toISO(end);return state.ratings.filter(r=>r.child===child&&r.date>=s&&r.date<=e);}
 function getWeekExtras(child,start){const end=new Date(start);end.setDate(start.getDate()+6);const s=toISO(start),e=toISO(end);return state.extras.filter(x=>x.child===child&&x.date>=s&&x.date<=e);}
 function fasciaFromMedia(media){
-  if(media<1)return{nome:'Insufficiente',cls:'insufficiente',euro:0};
-  if(media<1.5)return{nome:'Bronzo',cls:'bronzo',euro:state.settings.bronzo};
-  if(media<=2.5)return{nome:'Argento',cls:'argento',euro:state.settings.argento};
-  return{nome:'Oro',cls:'oro',euro:state.settings.oro};
+  if(media < -1) return {nome:'Malus 5€', cls:'insufficiente', euro: -(state.settings.malus5 || 5)};
+  if(media < 0) return {nome:'Malus 2€', cls:'insufficiente', euro: -(state.settings.malus2 || 2)};
+  if(media < 1) return {nome:'Insufficiente', cls:'insufficiente', euro:0};
+  if(media < 1.5) return {nome:'Bronzo', cls:'bronzo', euro:state.settings.bronzo};
+  if(media <= 2.5) return {nome:'Argento', cls:'argento', euro:state.settings.argento};
+  return {nome:'Oro', cls:'oro', euro:state.settings.oro};
 }
 function calcWeekTotals(child,start){
   const ratings=getWeekRatings(child,start);
@@ -437,7 +441,7 @@ function calcWeekTotals(child,start){
     fascia=fasciaFromMedia(mediaTot);
     premioBase=fascia.euro;
     sogliaOk=ratings.length>=state.settings.soglia;
-    if(!sogliaOk&&premioBase>0)premioBase=premioBase*(ratings.length/state.settings.soglia);
+    if(!sogliaOk && premioBase!==0) premioBase=premioBase*(ratings.length/state.settings.soglia);
   }
   const totExtra=extras.reduce((s,x)=>s+EXTRA_EURO[x.stars],0);
   return{ratings,extras,mediaTot,fascia,premioBase,sogliaOk,totExtra,totale:premioBase+totExtra};
@@ -471,8 +475,8 @@ function renderReport(){
   if(t.fascia){
     html+=`<div class="summary-row"><span>Fascia</span><span class="fascia ${t.fascia.cls}">${t.fascia.nome}</span></div>`;
     html+=`<div class="summary-row"><span>Valutazioni</span><b>${t.ratings.length} / ${state.settings.soglia} ${t.sogliaOk?'✅':'⚠️'}</b></div>`;
-    if(!t.sogliaOk)html+=`<div class="hint" style="color:var(--bad)">Sotto soglia: premio ridotto.</div>`;
-    html+=`<div class="summary-row"><span>Premio base</span><b>${t.premioBase.toFixed(2)} €</b></div>`;
+    if(!t.sogliaOk)html+=`<div class="hint" style="color:var(--bad)">Sotto soglia: premio/malus ridotto.</div>`;
+    html+=`<div class="summary-row"><span>Premio/Malus base</span><b>${t.premioBase.toFixed(2)} €</b></div>`;
   }
   html+='<h2 style="margin-top:18px">🎯 Valutazioni extra</h2>';
   if(t.extras.length===0)html+='<div class="empty">Nessuna extra.</div>';
@@ -484,7 +488,8 @@ function renderReport(){
   const accredited=isWeekAccredited(currentChild,weekISO);
   const incArea=document.getElementById('incasso-area');
   if(t.ratings.length===0&&t.extras.length===0)incArea.innerHTML='';
-  else if(accredited)incArea.innerHTML=`<button class="btn ghost" style="width:100%" onclick="cancelAccredito('${weekISO}')">✅ Già incassato — annulla incasso</button>`;
+  else if(accredited)incArea.innerHTML=`<button class="btn ghost" style="width:100%" onclick="cancelAccredito('${weekISO}')">✅ Già incassato — annulla</button>`;
+  else if(t.totale < 0) incArea.innerHTML=`<button class="btn danger" style="width:100%; color:white; background:#c0392b" onclick="accreditaPremio('${weekISO}')">⚠️ Applica malus (${fmtEuro(t.totale)})</button>`;
   else incArea.innerHTML=`<button class="btn success" style="width:100%" onclick="accreditaPremio('${weekISO}')">💰 Incassa premio (${fmtEuro(t.totale)})</button>`;
   renderWinner();
 }
@@ -495,7 +500,6 @@ function renderWinner(){
   const nicole=calcWeekTotals('nicole',currentWeekStart);
   const a=document.getElementById('winner-area');
   if(luis.ratings.length===0&&nicole.ratings.length===0){a.innerHTML='';return;}
-  // vincitore sui PUNTI ORDINARI (media punti)
   let winner=null;
   if(luis.ratings.length>0&&nicole.ratings.length===0)winner='luis';
   else if(nicole.ratings.length>0&&luis.ratings.length===0)winner='nicole';
@@ -516,9 +520,9 @@ function accreditaPremio(weekISO){
   state.accounts[currentChild].movements.push({
     _id:'m'+Date.now()+Math.random().toString(36).slice(2,6),
     date:toISO(new Date()),type:'premio',weekStart:weekISO,
-    desc:`Premio settimana ${formatWeekLabel(start)}`,amount:t.totale,category:'Premio'
+    desc:`${t.totale<0?'Malus':'Premio'} settimana ${formatWeekLabel(start)}`,amount:t.totale,category:'Premio'
   });
-  saveState();toast('Premio incassato');renderReport();
+  saveState();toast(t.totale<0?'Malus applicato':'Premio incassato');renderReport();
 }
 function cancelAccredito(weekISO){
   const acc=state.accounts[currentChild];
@@ -540,7 +544,7 @@ function renderReportChart(){
   if(chartMode==='nicole'||chartMode==='both')datasets.push({label:'Nicole',data:calc('nicole'),borderColor:'#e06fa8',backgroundColor:'rgba(224,111,168,.15)',tension:.3,spanGaps:true,pointRadius:4,pointBackgroundColor:'#e06fa8',fill:true});
   const ctx=document.getElementById('chartReport').getContext('2d');
   if(reportChart)reportChart.destroy();
-  reportChart=new Chart(ctx,{type:'line',data:{labels,datasets},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:chartMode==='both'}},scales:{y:{beginAtZero:false,suggestedMin:-1,suggestedMax:3,grid:{color:'#eef0f4'}},x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:true,font:{size:10}}}}}});
+  reportChart=new Chart(ctx,{type:'line',data:{labels,datasets},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:chartMode==='both'}},scales:{y:{beginAtZero:false,suggestedMin:-2,suggestedMax:3,grid:{color:'#eef0f4'}},x:{grid:{display:false},ticks:{maxRotation:0,autoSkip:true,font:{size:10}}}}}});
 }
 document.addEventListener('click',e=>{
   if(e.target.matches('#chart-toggle-report button')){
@@ -588,7 +592,7 @@ function renderDetail(){
   detailCharts={};
   detailCharts.bar=new Chart(document.getElementById('detailBar').getContext('2d'),{type:'bar',data:{labels:actLabels,datasets:[{label:'Punti medi',data:actData,backgroundColor:actColors,borderRadius:8}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,suggestedMin:-2,suggestedMax:3,grid:{color:'#eef0f4'}},y:{grid:{display:false}}}}});
   detailCharts.doughnut=new Chart(document.getElementById('detailDoughnut').getContext('2d'),{type:'doughnut',data:{labels:['⭐','⭐⭐','⭐⭐⭐','⭐⭐⭐⭐','⭐⭐⭐⭐⭐'],datasets:[{data:[dist[1],dist[2],dist[3],dist[4],dist[5]],backgroundColor:['#c0392b','#e57373','#cd7f32','#9aa5b1','#e0a800'],borderWidth:0}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{font:{size:11}}}}}});
-  detailCharts.line=new Chart(document.getElementById('detailLine').getContext('2d'),{type:'line',data:{labels:monthLabels,datasets:[{label:'Media punti',data:monthData,borderColor:CHILDREN[child].colore,backgroundColor:CHILDREN[child].colore+'33',tension:.3,fill:true,pointRadius:5,pointBackgroundColor:CHILDREN[child].colore}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:false,suggestedMin:-1,suggestedMax:3,grid:{color:'#eef0f4'}},x:{grid:{display:false}}}}});
+  detailCharts.line=new Chart(document.getElementById('detailLine').getContext('2d'),{type:'line',data:{labels:monthLabels,datasets:[{label:'Media punti',data:monthData,borderColor:CHILDREN[child].colore,backgroundColor:CHILDREN[child].colore+'33',tension:.3,fill:true,pointRadius:5,pointBackgroundColor:CHILDREN[child].colore}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:false,suggestedMin:-2,suggestedMax:3,grid:{color:'#eef0f4'}},x:{grid:{display:false}}}}});
 }
 
 /* ================= SALVADANAIO ================= */
@@ -686,6 +690,8 @@ function renderSettings(){
   document.getElementById('set-argento').value=state.settings.argento;
   document.getElementById('set-oro').value=state.settings.oro;
   document.getElementById('set-soglia').value=state.settings.soglia;
+  document.getElementById('set-malus2').value=state.settings.malus2 || 2;
+  document.getElementById('set-malus5').value=state.settings.malus5 || 5;
   const list=document.getElementById('activity-edit-list');list.innerHTML='';
   if(state.activities.length===0){list.innerHTML='<div class="empty">Nessuna attività.</div>';return;}
   state.activities.forEach(act=>{
@@ -702,6 +708,8 @@ function saveSettings(){
   state.settings.argento=parseFloat(document.getElementById('set-argento').value)||0;
   state.settings.oro=parseFloat(document.getElementById('set-oro').value)||0;
   state.settings.soglia=parseInt(document.getElementById('set-soglia').value,10)||0;
+  state.settings.malus2=parseFloat(document.getElementById('set-malus2').value)||2;
+  state.settings.malus5=parseFloat(document.getElementById('set-malus5').value)||5;
   saveState();toast('Salvate');
 }
 function addActivity(){
@@ -732,6 +740,8 @@ function importData(ev){
       if(!state.settings)state.settings={...DEFAULT_SETTINGS};
       if(!state.accounts)state.accounts={luis:{movements:[]},nicole:{movements:[]}};
       if(!state.comments)state.comments={};
+      if(state.settings.malus2===undefined)state.settings.malus2=2;
+      if(state.settings.malus5===undefined)state.settings.malus5=5;
       saveState();renderActivities();renderTodayExtras();renderSettings();toast('Importato');
     }catch(err){toast('Errore file');}
   };
@@ -764,7 +774,6 @@ function buildGeminiData(){
   const weekISO=toISO(start);
   const luis=calcWeekTotals('luis',start);
   const nicole=calcWeekTotals('nicole',start);
-  // storico ultime 4 settimane
   const history=[];
   for(let i=1;i<=4;i++){
     const w=new Date(start);w.setDate(start.getDate()-i*7);
@@ -793,7 +802,6 @@ function buildGeminiData(){
       totale_settimana_euro:+t.totale.toFixed(2)
     };
   };
-  // vincitore sui punti ordinari (media)
   let vincitore='pareggio';
   if(luis.mediaTot-nicole.mediaTot>0.01)vincitore='Luis';
   else if(nicole.mediaTot-luis.mediaTot>0.01)vincitore='Nicole';
@@ -836,7 +844,7 @@ function buildGeminiData(){
         "4 stelle":{euro:3,voto:"8-9"},
         "5 stelle":{euro:5,voto:"10"}
       },
-      fasce_premio:{bronzo:state.settings.bronzo,argento:state.settings.argento,oro:state.settings.oro},
+      fasce_premio:{bronzo:state.settings.bronzo,argento:state.settings.argento,oro:state.settings.oro,malus2:state.settings.malus2,malus5:state.settings.malus5},
       criterio_vincitore:"Media punti delle valutazioni quotidiane (NON include gli extra). In caso di parità, pareggio."
     },
     dati_settimana:{
@@ -861,8 +869,7 @@ function downloadGeminiFile(){
 function copyGeminiPrompt(){
   const data=buildGeminiData();
   const txt=JSON.stringify(data,null,2);
-  navigator.clipboard.writeText(txt).then(()=>toast('Prompt copiato negli appunti')).catch(()=>{
-    // fallback
+  navigator.clipboard.writeText(txt).then(()=>toast('Prompt copiato')).catch(()=>{
     const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);toast('Copiato');
   });
 }
@@ -880,7 +887,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   renderActivities();renderTodayExtras();switchView('valuta');
   
-  // service worker
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').catch(()=>{});
   }
